@@ -15,6 +15,10 @@ const Dashboard = () => {
   const [weatherError, setWeatherError] = useState('')
   const [weatherLoading, setWeatherLoading] = useState(false)
 
+  const [activityLoading, setActivityLoading] = useState(false)
+  const [activityError, setActivityError] = useState('')
+  const [activities, setActivities] = useState([])
+
   // Load current user
   useEffect(() => {
     (async () => {
@@ -22,6 +26,7 @@ const Dashboard = () => {
         const { data } = await api.get('/api/me')
         setMe(data)
         setForm({ username: data.username, email: data.email })
+        await fetchActivity()
       } catch (e) {
         setError('Session expired. Please log in again.')
       } finally {
@@ -29,6 +34,19 @@ const Dashboard = () => {
       }
     })()
   }, [])
+
+  const fetchActivity = async () => {
+    setActivityLoading(true)
+    setActivityError('')
+    try {
+      const { data } = await api.get('/api/activity')
+      setActivities(data.items || [])
+    } catch (err) {
+      setActivityError('Failed to load activity.')
+    } finally {
+      setActivityLoading(false)
+    }
+  }
 
   const onChange = (e) => {
     const { name, value } = e.target
@@ -71,6 +89,7 @@ const Dashboard = () => {
         params: { city: city.trim() },
       })
       setWeather(data)
+      await fetchActivity()
     } catch (err) {
       setWeatherError(err.response?.data?.error || 'Failed to fetch weather.')
     } finally {
@@ -157,6 +176,39 @@ const Dashboard = () => {
           <p><b>Temperature:</b> {weather.temp} °C</p>
           <p><b>Description:</b> {weather.description}</p>
           <p><b>Observed at:</b> {weather.ob_time}</p>
+        </div>
+      )}
+
+      <hr style={{ margin: '24px 0' }} />
+
+      <h3>Your Activity</h3>
+      {activityLoading && <p>Loading activity…</p>}
+      {activityError && <p className="error-message">{activityError}</p>}
+      {!activityLoading && !activityError && activities.length === 0 && (
+        <p>No activity yet. Try fetching weather.</p>
+      )}
+      {!activityLoading && activities.length > 0 && (
+        <div style={{ maxHeight: 240, overflowY: 'auto' }}>
+          <table style={{ width: '100%', fontSize: 14 }}>
+            <thead>
+              <tr>
+                <th align="left">Time</th>
+                <th align="left">Action</th>
+                <th align="left">City</th>
+                <th align="left">Temp</th>
+              </tr>
+            </thead>
+            <tbody>
+              {activities.map((a) => (
+                <tr key={a.id}>
+                  <td>{a.created_at ? new Date(a.created_at).toLocaleString() : '—'}</td>
+                  <td>{a.action}</td>
+                  <td>{a.details?.city || '-'}</td>
+                  <td>{a.details?.temp ?? '-'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
 

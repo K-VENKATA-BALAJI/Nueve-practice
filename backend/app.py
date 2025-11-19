@@ -248,16 +248,54 @@ class WeatherHandler(AuthRequiredMixin):
         first = data_list[0] if data_list else None
         weather = first.get("weather") if first else None
 
-        self.write(
-            {
-                "city": city,
-                "city_name": first.get("city_name") if first else None,
-                "country_code": first.get("country_code") if first else None,
-                "temp": first.get("temp") if first else None,
-                "description": weather.get("description") if weather else None,
-                "ob_time": first.get("ob_time") if first else None,
-            }
-        )
+        payload = {
+            "city": city,
+            "city_name": first.get("city_name") if first else None,
+            "country_code": first.get("country_code") if first else None,
+            "temp": first.get("temp") if first else None,
+            "description": weather.get("description") if weather else None,
+            "ob_time": first.get("ob_time") if first else None,
+        }
+
+        try:
+            async with self.db_pool.acquire() as conn:
+                async with conn.cursor() as cursor:
+                    await cursor.execute(
+                        "INSERT INTO user_activity (user_id, action, details) VALUES (%s, %s, %s)",
+                        (self.current_user_id, "WEATHER_QUERY", json.dumps(payload)),
+                    )
+                await conn.commit()
+        except Exception:
+            pass
+
+        self.write(payload)
+
+
+class ActivityListHandler(AuthRequiredMixin):
+    async def get(self):
+        items = []
+        async with self.db_pool.acquire() as conn:
+            async with conn.cursor() as cursor:
+                await cursor.execute(
+                    "SELECT id, action, details, created_at FROM user_activity WHERE user_id=%s ORDER BY created_at DESC LIMIT 50",
+                    (self.current_user_id,),
+                )
+                rows = await cursor.fetchall()
+        for r in rows or []:
+            try:
+                details = json.loads(r[2]) if r[2] else None
+            except Exception:
+                details = None
+            items.append(
+                {
+                    "id": r[0],
+                    "action": r[1],
+                    "details": details,
+                    "created_at": r[3].isoformat() if r[3] else None,
+                }
+            )
+
+        self.write({"items": items})
 
 
 class MeHandler(AuthRequiredMixin):
@@ -342,6 +380,7 @@ async def main():
             (r"/api/login", LoginHandler),
             (r"/api/me", MeHandler),
             (r"/api/weather", WeatherHandler),
+            (r"/api/activity", ActivityListHandler),
         ],
         db_pool=db_pool,
         settings=settings,
